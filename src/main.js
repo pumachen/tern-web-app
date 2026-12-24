@@ -1,6 +1,16 @@
 const path = require("path");
-const { app, BrowserWindow, Menu, ipcMain, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, net, screen, session, shell } = require("electron");
 const { loadConfig, saveConfig, normalizeUrl, recordUrl } = require("./config");
+const {
+  decodeJwtPayload,
+  isCloudflareAccessLoginUrl,
+  isFedrampAuthDomain,
+  extractAccessInfoFromLoginUrl,
+  discoverAccessApp,
+  buildTransferRequestUrl,
+  createTransferKeyPair,
+  pollTransferToken,
+} = require("./cloudflare-access");
 
 const DEFAULT_AUTH_SUFFIXES = [
   ".cloudflareaccess.com",
@@ -32,6 +42,11 @@ app.userAgentFallback = app.userAgentFallback
 let mainWindow = null;
 let lastLoadError = null;
 let saveBoundsTimer = null;
+let activeAuthSession = null;
+let authSessionSeq = 0;
+let bypassExternalAuthUntil = 0;
+let justInjectedAuthAt = 0;
+let silentExchangeAllowance = 0;
 
 function parseCliArgs(argv) {
   let forceSetup = false;
@@ -142,7 +157,162 @@ function scheduleSaveBounds() {
   }, 250);
 }
 
+function cancelActiveAuthSession() {
+  if (activeAuthSession) {
+    activeAuthSession.abortController.abort();
+    activeAuthSession = null;
+  }
+}
+
+function getAuthUiState() {
+  if (!activeAuthSession) {
+    return {
+      targetUrl: appConfig.url || "",
+      error: null,
+    };
+  }
+  return {
+    targetUrl: activeAuthSession.targetUrl,
+    error: activeAuthSession.error,
+  };
+}
+
+function pushAuthUiUpdate() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send("tern:auth-update", getAuthUiState());
+}
+
+async function injectCloudflareCookies(targetUrl, authDomain, appToken, orgToken) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const appOrigin = new URL(targetUrl).origin;
+  const appClaims = decodeJwtPayload(appToken);
+  const appExp = Number(appClaims?.exp) > nowSec ? Number(appClaims.exp) : nowSec + 86400;
+
+  await session.defaultSession.cookies.set({
+    url: appOrigin,
+    name: "CF_Authorization",
+    value: appToken,
+    path: "/",
+    secure: appOrigin.startsWith("https://"),
+    httpOnly: true,
+    sameSite: "lax",
+    expirationDate: appExp,
+  });
+
+  if (orgToken && authDomain) {
+    const orgOrigin = `https://${authDomain}`;
+    const orgClaims = decodeJwtPayload(orgToken);
+    const orgExp = Number(orgClaims?.exp) > nowSec ? Number(orgClaims.exp) : nowSec + 86400;
+    await session.defaultSession.cookies.set({
+      url: orgOrigin,
+      name: "CF_Authorization",
+      value: orgToken,
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "lax",
+      expirationDate: orgExp,
+    });
+  }
+}
+
+function fallbackToInAppAuth() {
+  cancelActiveAuthSession();
+  bypassExternalAuthUntil = Date.now() + 5 * 60 * 1000;
+  if (appConfig.url) {
+    loadTernUrl(appConfig.url);
+  } else {
+    loadSetupPage();
+  }
+}
+
+async function startCloudflareBrowserLogin(loginUrlHint = "") {
+  if (!appConfig.url || !mainWindow || mainWindow.isDestroyed()) return;
+
+  cancelActiveAuthSession();
+  const sessionId = ++authSessionSeq;
+  const abortController = new AbortController();
+
+  activeAuthSession = {
+    id: sessionId,
+    targetUrl: appConfig.url,
+    loginUrlHint,
+    cliUrl: "",
+    authDomain: "",
+    error: null,
+    abortController,
+  };
+
+  mainWindow.loadFile(path.join(__dirname, "auth.html"));
+
+  try {
+    let accessInfo = extractAccessInfoFromLoginUrl(loginUrlHint);
+    if (!accessInfo || !accessInfo.appAUD) {
+      accessInfo = await discoverAccessApp(appConfig.url, net.fetch);
+    }
+
+    if (!activeAuthSession || activeAuthSession.id !== sessionId) return;
+
+    if (!accessInfo || !accessInfo.appAUD) {
+      fallbackToInAppAuth();
+      return;
+    }
+
+    const { secretKey, publicKeyB64Url } = createTransferKeyPair();
+    const cliUrl = buildTransferRequestUrl(appConfig.url, accessInfo.appAUD, publicKeyB64Url);
+
+    activeAuthSession.cliUrl = cliUrl;
+    activeAuthSession.authDomain = accessInfo.authDomain || "";
+    pushAuthUiUpdate();
+
+    await shell.openExternal(cliUrl);
+
+    const { appToken, orgToken } = await pollTransferToken({
+      publicKeyB64Url,
+      secretKey,
+      isFedramp: isFedrampAuthDomain(accessInfo.authDomain),
+      fetchImpl: net.fetch,
+      signal: abortController.signal,
+    });
+
+    if (!activeAuthSession || activeAuthSession.id !== sessionId) return;
+
+    await injectCloudflareCookies(appConfig.url, accessInfo.authDomain, appToken, orgToken);
+
+    activeAuthSession = null;
+    justInjectedAuthAt = Date.now();
+    silentExchangeAllowance = 1;
+    bypassExternalAuthUntil = 0;
+
+    loadTernUrl(appConfig.url);
+    if (process.platform === "darwin") {
+      app.focus({ steal: true });
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  } catch (err) {
+    if (!activeAuthSession || activeAuthSession.id !== sessionId) return;
+    if (abortController.signal.aborted) return;
+    activeAuthSession.error = err?.message || String(err);
+    pushAuthUiUpdate();
+  }
+}
+
+function shouldInterceptCloudflareAccessLogin(targetUrl) {
+  if (!appConfig.url) return false;
+  if (!isCloudflareAccessLoginUrl(targetUrl)) return false;
+  if (Date.now() < bypassExternalAuthUntil) return false;
+  if (Date.now() - justInjectedAuthAt < 15000 && silentExchangeAllowance > 0) {
+    silentExchangeAllowance -= 1;
+    return false;
+  }
+  return true;
+}
+
 function loadSetupPage(errorInfo = null) {
+  cancelActiveAuthSession();
   lastLoadError = errorInfo;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.loadFile(path.join(__dirname, "setup.html"));
@@ -155,6 +325,10 @@ function loadTernUrl(url) {
 }
 
 async function clearAuthSessionAndReload() {
+  cancelActiveAuthSession();
+  bypassExternalAuthUntil = 0;
+  justInjectedAuthAt = 0;
+  silentExchangeAllowance = 0;
   await session.defaultSession.clearStorageData({
     storages: ["cookies", "localstorage", "cachestorage", "serviceworkers"],
   });
@@ -191,6 +365,13 @@ function configureMenu() {
             label: "Switch Server URL...",
             accelerator: "Command+Alt+Shift+,",
             click: () => loadSetupPage(),
+          },
+          {
+            label: "Sign In via Browser (Cloudflare Access)",
+            accelerator: "Command+Alt+Shift+L",
+            click: () => {
+              startCloudflareBrowserLogin().catch(() => {});
+            },
           },
           {
             label: "Reload Page",
@@ -257,6 +438,9 @@ function attachManagementHotkeys(win) {
     if (input.code === "Comma") {
       event.preventDefault();
       loadSetupPage();
+    } else if (input.code === "KeyL") {
+      event.preventDefault();
+      startCloudflareBrowserLogin().catch(() => {});
     } else if (input.code === "KeyR") {
       event.preventDefault();
       reloadCurrentOrConfigured();
@@ -363,6 +547,38 @@ function registerIpcHandlers() {
     app.exit(0);
     return { ok: true };
   });
+
+  ipcMain.handle("tern:auth-get-state", (event) => {
+    assertLocalIpcSender(event);
+    return getAuthUiState();
+  });
+
+  ipcMain.handle("tern:auth-reopen", (event) => {
+    assertLocalIpcSender(event);
+    if (activeAuthSession?.cliUrl) {
+      shell.openExternal(activeAuthSession.cliUrl).catch(() => {});
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle("tern:auth-retry", (event) => {
+    assertLocalIpcSender(event);
+    const hint = activeAuthSession?.loginUrlHint || "";
+    startCloudflareBrowserLogin(hint).catch(() => {});
+    return { ok: true };
+  });
+
+  ipcMain.handle("tern:auth-fallback-inapp", (event) => {
+    assertLocalIpcSender(event);
+    fallbackToInAppAuth();
+    return { ok: true };
+  });
+
+  ipcMain.handle("tern:auth-cancel", (event) => {
+    assertLocalIpcSender(event);
+    loadSetupPage();
+    return { ok: true };
+  });
 }
 
 function createMainWindow(initialTarget) {
@@ -390,6 +606,23 @@ function createMainWindow(initialTarget) {
   }
 
   attachManagementHotkeys(mainWindow);
+
+  // Intercept Cloudflare Access login redirects so Google / Passkey SSO runs in the
+  // user's real system browser and transfers CF_Authorization back via NaCl E2EE.
+  mainWindow.webContents.on("will-redirect", (event, url, _isInPlace, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (shouldInterceptCloudflareAccessLogin(url)) {
+      event.preventDefault();
+      startCloudflareBrowserLogin(url).catch(() => {});
+    }
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (shouldInterceptCloudflareAccessLogin(url)) {
+      event.preventDefault();
+      startCloudflareBrowserLogin(url).catch(() => {});
+    }
+  });
 
   // Open auth popups inside Electron so Cloudflare Access / IdP login persists cookies,
   // while external links clicked inside the terminal open in the system browser.
@@ -438,6 +671,7 @@ function createMainWindow(initialTarget) {
   mainWindow.on("maximize", scheduleSaveBounds);
   mainWindow.on("unmaximize", scheduleSaveBounds);
   mainWindow.on("closed", () => {
+    cancelActiveAuthSession();
     mainWindow = null;
   });
 

@@ -8,7 +8,7 @@
   - Windows：完全清空应用菜单栏，`Ctrl+W / T / N / R / Tab / F / P / S`、`F5`、`F11` 等全部直接透传给 Tern 终端。
   - macOS：移除 `Cmd+W / T / N / R / F / K / L / H / M`，仅保留剪贴板角色（保证登录页与输入框 `Cmd+C/V` 正常）与 `Cmd+Q` 退出。
 - **首次启动配置域名**：自动保存在系统用户配置目录 `config.json`，支持随时切换服务器，无需重新打包。
-- **Cloudflare Access 友好**：去除 UA 中的 `Electron/` 标识，放行 Cloudflare Access / Google / GitHub / Microsoft 等 IdP 登录弹窗并持久化 Cookie。
+- **Cloudflare Access 系统浏览器登录（完整支持 Google / Passkey）**：检测到 Cloudflare Access 登录跳转时，自动使用 Cloudflare 官方 Edge Token Transfer（NaCl 端到端加密）拉起系统默认浏览器完成 Google / Passkey 登录，并自动回传 `CF_Authorization` Cookie 回到应用，彻底解决 Google 拦截内嵌 Electron 登录的问题；同时也保留了一键切换回应用内登录（Email OTP / GitHub）的入口。
 - **离线容错**：目标域名连接失败时自动回到配置页并显示错误详情，不会卡死在黑屏。
 
 ## 管理热键（不与终端冲突）
@@ -16,6 +16,7 @@
 | 功能 | macOS | Windows / Linux |
 | --- | --- | --- |
 | 切换服务器域名 | `Cmd + Option + Shift + ,` | `Ctrl + Alt + Shift + ,` |
+| 用系统浏览器重新登录 Access | `Cmd + Option + Shift + L` | `Ctrl + Alt + Shift + L` |
 | 刷新页面（Access 过期重登） | `Cmd + Option + Shift + R` | `Ctrl + Alt + Shift + R` |
 | 清除登录 Cookie 并重登 | `Cmd + Option + Shift + K` | `Ctrl + Alt + Shift + K` |
 | 切换全屏 | `Cmd + Option + Shift + F` | `Ctrl + Alt + Shift + F` |

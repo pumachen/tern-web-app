@@ -1,7 +1,7 @@
 {
   "name": "tern-web-app",
   "productName": "Tern",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Minimal Electron desktop shell for Tern Web without browser shortcut conflicts",
   "author": "Tern Web Desktop",
   "main": "src/main.js",
@@ -10,7 +10,7 @@
     "start": "electron .",
     "start:setup": "electron . --setup",
     "test": "node scripts/test.js",
-    "lint": "node --check src/main.js && node --check src/preload.js && node --check src/config.js && node --check scripts/generate-icons.js && node --check scripts/test.js",
+    "lint": "node --check src/main.js && node --check src/preload.js && node --check src/config.js && node --check src/cloudflare-access.js && node --check scripts/generate-icons.js && node --check scripts/test.js",
     "build:icons": "node scripts/generate-icons.js",
     "dist:mac": "electron-builder --mac --publish never",
     "dist:mac:arm64": "electron-builder --mac --arm64 --publish never",
@@ -90,5 +90,8 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "tweetnacl": "^1.0.3"
   }
 }
