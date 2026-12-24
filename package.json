@@ -1,0 +1,94 @@
+{
+  "name": "tern-web-app",
+  "productName": "Tern",
+  "version": "1.0.0",
+  "description": "Minimal Electron desktop shell for Tern Web without browser shortcut conflicts",
+  "author": "Tern Web Desktop",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "start:setup": "electron . --setup",
+    "test": "node scripts/test.js",
+    "lint": "node --check src/main.js && node --check src/preload.js && node --check src/config.js && node --check scripts/generate-icons.js && node --check scripts/test.js",
+    "build:icons": "node scripts/generate-icons.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:mac:arm64": "electron-builder --mac --arm64",
+    "dist:mac:universal": "electron-builder --mac --universal",
+    "dist:win": "electron-builder --win",
+    "dist:win:portable": "electron-builder --win portable",
+    "dist:win:from-mac": "electron-builder --win -c.win.signAndEditExecutable=false",
+    "dist:all": "electron-builder --mac --win"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pumachen/tern-web-app.git"
+  },
+  "build": {
+    "appId": "so.stencil.tern.web-wrapper",
+    "productName": "Tern",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "identity": null,
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tern",
+      "artifactName": "${productName}-${version}-win-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-win-${arch}-portable.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

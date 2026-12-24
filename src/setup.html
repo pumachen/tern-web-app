@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Tern — Server Setup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #141418;
+      --surface: #1d1e24;
+      --surface-hover: #262830;
+      --border: #2f323d;
+      --text: #eef0f6;
+      --muted: #98a0b3;
+      --accent: #5e9cff;
+      --accent-hover: #79adff;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+      --danger-border: rgba(239, 68, 68, 0.4);
+      --danger-text: #fca5a5;
+      --success-text: #86efac;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at top, #1d2230 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4b8bff, #7c5cff);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 16px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 600;
+    }
+
+    .subtitle {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .banner {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .banner.visible {
+      display: block;
+    }
+
+    .banner strong {
+      display: block;
+      margin-bottom: 2px;
+      color: #fecaca;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      height: 42px;
+      padding: 0 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #121318;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      height: 42px;
+      padding: 0 18px;
+      border-radius: 9px;
+      border: none;
+      background: var(--accent);
+      color: #0b1120;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    .btn-ghost {
+      height: 32px;
+      padding: 0 11px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 12px;
+    }
+
+    .btn-ghost:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .status {
+      min-height: 18px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--danger-text);
+    }
+
+    .status.ok {
+      color: var(--success-text);
+    }
+
+    .section {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    .recent-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .recent-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #16171d;
+      border: 1px solid transparent;
+    }
+
+    .recent-item:hover {
+      border-color: var(--border);
+    }
+
+    .recent-url {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .recent-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .options-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .shortcuts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .shortcut-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #121318;
+      border: 1px solid var(--border);
+      color: var(--text);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="header">
+      <div class="badge">&gt;_</div>
+      <div>
+        <h1>Tern Web Desktop</h1>
+        <p class="subtitle">Dedicated Chromium shell without browser shortcut conflicts</p>
+      </div>
+    </div>
+
+    <div id="error-banner" class="banner" role="alert">
+      <strong>Connection failed</strong>
+      <div id="error-text"></div>
+    </div>
+
+    <form id="connect-form">
+      <label for="url-input">Tern Web URL</label>
+      <div class="input-row">
+        <input
+          id="url-input"
+          type="text"
+          placeholder="https://tern.example.com"
+          autocomplete="url"
+          spellcheck="false"
+          autofocus
+        />
+        <button id="connect-btn" type="submit">Connect</button>
+      </div>
+      <div id="status-msg" class="status"></div>
+    </form>
+
+    <div id="recent-section" class="section" style="display: none;">
+      <p class="section-title">Recent Servers</p>
+      <div id="recent-list" class="recent-list"></div>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Options</p>
+      <div class="options-row">
+        <label class="checkbox-label">
+          <input id="unsafe-webgpu" type="checkbox" />
+          Force enable WebGPU (restarts app)
+        </label>
+        <button id="clear-session-btn" type="button" class="btn-ghost">Clear Auth Cookies</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Shell Shortcuts (won't collide with terminal)</p>
+      <div class="shortcuts">
+        <div class="shortcut-item">
+          <span>Switch URL</span>
+          <kbd id="kbd-setup"></kbd>
+        </div>
+        <div class="shortcut-item">
+          <span>Reload</span>
+          <kbd id="kbd-reload"></kbd>
+        </div>
+        <div class="shortcut-item">
+          <span>Clear Auth</span>
+          <kbd id="kbd-clear"></kbd>
+        </div>
+        <div class="shortcut-item">
+          <span>Full Screen</span>
+          <kbd id="kbd-fullscreen"></kbd>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const form = document.getElementById("connect-form");
+    const urlInput = document.getElementById("url-input");
+    const connectBtn = document.getElementById("connect-btn");
+    const statusMsg = document.getElementById("status-msg");
+    const errorBanner = document.getElementById("error-banner");
+    const errorText = document.getElementById("error-text");
+    const recentSection = document.getElementById("recent-section");
+    const recentList = document.getElementById("recent-list");
+    const unsafeWebGPUCheckbox = document.getElementById("unsafe-webgpu");
+    const clearSessionBtn = document.getElementById("clear-session-btn");
+
+    function setStatus(message, isOk = false) {
+      statusMsg.textContent = message || "";
+      statusMsg.className = isOk ? "status ok" : "status";
+    }
+
+    function renderRecent(urls) {
+      recentList.innerHTML = "";
+      if (!urls || urls.length === 0) {
+        recentSection.style.display = "none";
+        return;
+      }
+      recentSection.style.display = "block";
+      for (const itemUrl of urls) {
+        const row = document.createElement("div");
+        row.className = "recent-item";
+
+        const label = document.createElement("span");
+        label.className = "recent-url";
+        label.textContent = itemUrl;
+        label.title = itemUrl;
+        label.addEventListener("click", () => connectTo(itemUrl));
+
+        const actions = document.createElement("div");
+        actions.className = "recent-actions";
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn-ghost";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", () => connectTo(itemUrl));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-ghost";
+        delBtn.textContent = "×";
+        delBtn.title = "Remove";
+        delBtn.addEventListener("click", async () => {
+          const res = await window.ternShell.removeRecent(itemUrl);
+          renderRecent(res.recentUrls);
+        });
+
+        actions.appendChild(openBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(label);
+        row.appendChild(actions);
+        recentList.appendChild(row);
+      }
+    }
+
+    async function connectTo(rawUrl) {
+      setStatus("");
+      connectBtn.disabled = true;
+      try {
+        await window.ternShell.connect(rawUrl, {
+          unsafeWebGPU: unsafeWebGPUCheckbox.checked,
+        });
+      } catch (err) {
+        setStatus(err?.message || String(err));
+        connectBtn.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      connectTo(urlInput.value);
+    });
+
+    clearSessionBtn.addEventListener("click", async () => {
+      clearSessionBtn.disabled = true;
+      try {
+        await window.ternShell.clearSession();
+        setStatus("Auth cookies & cache cleared.", true);
+      } catch (err) {
+        setStatus(err?.message || "Failed to clear cookies.");
+      } finally {
+        clearSessionBtn.disabled = false;
+      }
+    });
+
+    async function init() {
+      const state = await window.ternShell.getState();
+      const mod = state.platform === "darwin" ? "Cmd+Opt+Shift" : "Ctrl+Alt+Shift";
+      document.getElementById("kbd-setup").textContent = `${mod}+,`;
+      document.getElementById("kbd-reload").textContent = `${mod}+R`;
+      document.getElementById("kbd-clear").textContent = `${mod}+K`;
+      document.getElementById("kbd-fullscreen").textContent = `${mod}+F`;
+
+      if (state.config?.url) {
+        urlInput.value = state.config.url;
+      }
+      unsafeWebGPUCheckbox.checked = Boolean(state.config?.unsafeWebGPU);
+      renderRecent(state.config?.recentUrls || []);
+
+      if (state.error) {
+        errorBanner.classList.add("visible");
+        errorText.textContent = `${state.error.message} (${state.error.code}) — ${state.error.url || ""}`;
+      }
+
+      urlInput.focus();
+      urlInput.select();
+    }
+
+    init();
+  </script>
+</body>
+</html>
